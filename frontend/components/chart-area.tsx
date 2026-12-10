@@ -1,6 +1,6 @@
 "use client";
 
-import { AreaChart, Area, CartesianGrid, XAxis } from "recharts";
+import { AreaChart, Area, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import {
   Card,
@@ -9,113 +9,135 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/card";
-
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  ChartConfig,
+  type ChartConfig,
 } from "@/components/ui/chart";
+import { EmptyState } from "@/components/status-states";
+import { formatCurrency } from "@/lib/api";
 
-interface AnalyticsChartProps {
+interface MonthlyChartProps {
+  /** Used for the SVG gradient id; must be unique on the page. */
+  id: string;
   title: string;
   description?: string;
-  data: Array<{
-    created_at: string;
-    amount?: number;
-    total?: number;
-  }>;
-  valueKey: "amount" | "amount_due";
+  /** Totals keyed by month ("YYYY-MM"). */
+  data: Record<string, number>;
+  label: string;
   color?: string;
 }
 
-const chartConfig = {
-  main: {
-    label: "Value",
-    color: "hsl(var(--chart-1))",
-  },
-} satisfies ChartConfig;
+const compactCurrency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 
-export function AnalyticsChart({
-  title,
-  description = "",
-  data = [],
-  valueKey,
-  color = "var(--color-main)",
-}: AnalyticsChartProps) {
-  if (!data) {
-    return <p>No data</p>;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const formattedData = data.map((item: any) => {
-    const key = valueKey;
-
-    return {
-      date: item.created_at,
-      value: item[key] ?? 0,
-    };
+const monthLabel = (month: string, withYear = false) =>
+  new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", {
+    month: "short",
+    ...(withYear ? { year: "numeric" } : {}),
   });
 
+export function MonthlyChart({
+  id,
+  title,
+  description,
+  data,
+  label,
+  color = "var(--chart-1)",
+}: MonthlyChartProps) {
+  const chartData = Object.entries(data)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, value]) => ({ month, value }));
+  const hasData = chartData.some((d) => d.value > 0);
+
+  const chartConfig = {
+    value: { label, color },
+  } satisfies ChartConfig;
+  const gradientId = `fill-${id}`;
+
   return (
-    <Card className="rounded-xl">
+    <Card>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
+        {description && <CardDescription>{description}</CardDescription>}
       </CardHeader>
 
       <CardContent>
-        <ChartContainer
-          config={chartConfig}
-          className="aspect-auto h-[250px] w-full"
-        >
-          <AreaChart data={formattedData}>
-            <defs>
-              <linearGradient id="fillMain" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="10%" stopColor={color} stopOpacity={0.6} />
-                <stop offset="90%" stopColor={color} stopOpacity={0.1} />
-              </linearGradient>
-            </defs>
+        {hasData ? (
+          <ChartContainer
+            config={chartConfig}
+            className="aspect-auto h-[250px] w-full"
+          >
+            <AreaChart data={chartData} margin={{ left: 4, right: 12 }}>
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop
+                    offset="5%"
+                    stopColor="var(--color-value)"
+                    stopOpacity={0.6}
+                  />
+                  <stop
+                    offset="95%"
+                    stopColor="var(--color-value)"
+                    stopOpacity={0.05}
+                  />
+                </linearGradient>
+              </defs>
 
-            <CartesianGrid vertical={false} />
+              <CartesianGrid vertical={false} />
 
-            <XAxis
-              dataKey="date"
-              tickLine={false}
-              axisLine={false}
-              tickMargin={8}
-              minTickGap={16}
-              tickFormatter={(value) =>
-                new Date(value).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                })
-              }
-            />
+              <XAxis
+                dataKey="month"
+                tickLine={false}
+                axisLine={false}
+                tickMargin={8}
+                tickFormatter={(value: string) => monthLabel(value)}
+              />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                width={56}
+                tickFormatter={(value: number) => compactCurrency.format(value)}
+              />
 
-            <ChartTooltip
-              content={
-                <ChartTooltipContent
-                  labelFormatter={(value) =>
-                    new Date(value).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                    })
-                  }
-                  indicator="dot"
-                />
-              }
-            />
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    indicator="dot"
+                    labelFormatter={(value) => monthLabel(String(value), true)}
+                    formatter={(value) => (
+                      <span className="flex w-full justify-between gap-4">
+                        <span className="text-muted-foreground">{label}</span>
+                        <span className="font-mono font-medium tabular-nums">
+                          {formatCurrency(Number(value))}
+                        </span>
+                      </span>
+                    )}
+                  />
+                }
+              />
 
-            <Area
-              dataKey="value"
-              type="natural"
-              fill="url(#fillMain)"
-              stroke={color}
-              strokeWidth={2}
-            />
-          </AreaChart>
-        </ChartContainer>
+              <Area
+                dataKey="value"
+                type="monotone"
+                fill={`url(#${gradientId})`}
+                stroke="var(--color-value)"
+                strokeWidth={2}
+              />
+            </AreaChart>
+          </ChartContainer>
+        ) : (
+          <EmptyState
+            className="h-[250px]"
+            title="No data for this period"
+            description="Nothing was recorded in the last six months."
+          />
+        )}
       </CardContent>
     </Card>
   );

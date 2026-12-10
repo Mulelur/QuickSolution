@@ -4,32 +4,44 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { FinanceSummary } from "@/types/finance.types";
+import { Skeleton } from "@/components/status-states";
+import { formatCurrency } from "@/lib/api";
+import type { FinanceSummary } from "@/types/finance.types";
 
-interface CardInfo {
-  title: string;
-  value: string | number;
-}
+const GRID = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4";
 
 export function SectionCards({ summary }: { summary: FinanceSummary }) {
-  const cards: CardInfo[] = [
-    { title: "Total Payments Amount", value: summary.total_payments_amount },
-    { title: "Total Payments Made", value: summary.total_payments_count },
-    { title: "Number of Invoices", value: summary.invoices_count },
-    { title: "Unpaid Invoices", value: summary.unpaid_invoices_count },
+  const cards = [
+    {
+      title: "Total payments",
+      value: formatCurrency(summary.total_payments_amount),
+    },
+    { title: "Payments made", value: summary.total_payments_count },
+    { title: "Invoices", value: summary.invoices_count },
+    { title: "Unpaid invoices", value: summary.unpaid_invoices_count },
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
+    <div className={GRID}>
       {cards.map((card) => (
-        <Card key={card.title}>
-          <CardHeader className="relative">
+        <Card key={card.title} className="gap-2">
+          <CardHeader>
             <CardDescription>{card.title}</CardDescription>
-            <CardTitle className="@[250px]/card:text-3xl text-2xl font-semibold tabular-nums">
+            <CardTitle className="text-2xl font-semibold tabular-nums">
               {card.value}
             </CardTitle>
           </CardHeader>
         </Card>
+      ))}
+    </div>
+  );
+}
+
+export function SectionCardsSkeleton() {
+  return (
+    <div className={GRID}>
+      {Array.from({ length: 4 }, (_, i) => (
+        <Skeleton key={i} className="h-24 rounded-xl" />
       ))}
     </div>
   );

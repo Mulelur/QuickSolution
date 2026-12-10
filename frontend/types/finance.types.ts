@@ -1,4 +1,3 @@
-// src/store/types/finance.types.ts
 export interface PaginatedResponse<T> {
   total: number;
   page: number;
@@ -6,26 +5,40 @@ export interface PaginatedResponse<T> {
   items: T[];
 }
 
-// Example Payment
+export type PaymentStatus = "completed" | "failed" | "refunded" | "pending";
+export type InvoiceStatus = "paid" | "unpaid" | "overdue";
+
 export interface Payment {
-  id: string;
+  id: number;
   amount: number;
-  status: string;
-  created_at: string;
+  currency: string;
+  status: PaymentStatus;
+  created_at: string; // YYYY-MM-DD
+  reference: string;
 }
 
-// Example Invoice
 export interface Invoice {
-  id: string;
-  amount: number;
-  paid: boolean;
-  created_at: string;
+  id: number;
+  number: string;
+  amount_due: number;
+  due_date: string; // YYYY-MM-DD
+  status: InvoiceStatus;
+  created_at: string; // YYYY-MM-DD
+  customer: string | null;
 }
 
-// Summary response
 export interface FinanceSummary {
+  total_payments_amount: number;
   total_payments_count: number;
   unpaid_invoices_count: number;
   invoices_count: number;
-  total_payments_amount: number;
+  /** Totals keyed by month ("YYYY-MM"). */
+  monthly_payments: Record<string, number>;
+  monthly_invoices: Record<string, number>;
+}
+
+export interface ListParams {
+  page: number;
+  page_size: number;
+  status?: string;
 }

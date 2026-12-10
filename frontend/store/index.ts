@@ -8,21 +8,31 @@ import {
   PERSIST,
   PURGE,
   REGISTER,
+  type PersistConfig,
+  type Storage,
 } from "redux-persist";
-import storage from "redux-persist/lib/storage"; // localStorage
+import createWebStorage from "redux-persist/lib/storage/createWebStorage";
 
-import chatReducer from "./chatSlice";
+import chatReducer, { type ChatState } from "./chatSlice";
 import logsReducer from "./logsSlice";
 import financeReducer from "./financeSlice";
 
-// Persist config for chat slice (you can persist other slices too)
-const chatPersistConfig = {
+// localStorage in the browser, a no-op during server rendering.
+const noopStorage: Storage = {
+  getItem: async () => null,
+  setItem: async <T,>(_key: string, value: T) => value,
+  removeItem: async () => undefined,
+};
+const storage =
+  typeof window !== "undefined" ? createWebStorage("local") : noopStorage;
+
+// Only the chat history is persisted between visits.
+const chatPersistConfig: PersistConfig<ChatState> = {
   key: "chat",
   storage,
-  whitelist: ["messages"], // only persist messages
+  whitelist: ["messages"],
 };
 
-// Wrap reducer with persistReducer
 const persistedChatReducer = persistReducer(chatPersistConfig, chatReducer);
 
 export const store = configureStore({
@@ -34,13 +44,11 @@ export const store = configureStore({
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({
       serializableCheck: {
-        // ignore redux-persist actions
         ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
       },
     }),
 });
 
-// Persistor to use in your app
 export const persistor = persistStore(store);
 
 export type RootState = ReturnType<typeof store.getState>;
