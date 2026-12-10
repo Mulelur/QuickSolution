@@ -1,39 +1,42 @@
-from app.utils.logger import log_event
-from fastapi import APIRouter, HTTPException, Depends
-from sqlalchemy.orm import Session
-from datetime import datetime, date, timedelta
+import json
+import logging
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.assistant import AIAssistantRequest, AIAssistantResponse
-from app.models.payments import Payment
 from app.models.invoices import Invoice, InvoiceStatus
+from app.models.payments import Payment
+from app.schemas.assistant import AIAssistantRequest, AIAssistantResponse, ChatTurn
 from app.services.gemini_client import ask_gemini, gemini_enabled
+from app.utils.logger import assistant_history, log_event
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["AI Assistant"])
 
-def get_accounting_context_from_db(db):
+
+def get_accounting_context_from_db(db: Session) -> dict:
     invoices = db.query(Invoice).all()
     payments = db.query(Payment).all()
 
     return {
+        "today": date.today().isoformat(),
         "invoices": [i.to_dict() for i in invoices],
         "payments": [p.to_dict() for p in payments],
     }
 
-def build_ai_prompt(user_prompt: str, context: dict, history: list[dict] = None):
-    history_text = ""
-    if history:
-        for msg in history:
-            role = msg["role"]
-            content = msg["content"]
-            history_text += f"{role.capitalize()}: {content}\n"
+
+def build_ai_prompt(user_prompt: str, context: dict, history: list[ChatTurn]) -> str:
+    history_text = "".join(f"{turn.role.capitalize()}: {turn.content}\n" for turn in history)
 
     return f"""
 You are an AI accounting assistant.
 
 Database context (JSON):
-{context}
+{json.dumps(context, default=str)}
 
 Conversation history:
 {history_text}
@@ -45,12 +48,8 @@ Give a concise, accurate answer based on context and conversation history.
 """
 
 
-
-def mock_ai_answer(query: str, db: Session):
-    """
-    Original rule-based fallback AI.
-    Keeps your existing logic cleanly separated.
-    """
+def mock_ai_answer(query: str, db: Session) -> str:
+    """Rule-based fallback used when Gemini is not configured or fails."""
     q = query.lower()
 
     # Unpaid invoices rule
@@ -77,42 +76,40 @@ def mock_ai_answer(query: str, db: Session):
         f"Unpaid invoices: {unpaid_count}."
     )
 
-# Simple in-memory session storage 
-session_histories = {}  
 
 @router.post("/ai-assistant", response_model=AIAssistantResponse)
-def ai_assistant(req: AIAssistantRequest, db: Session = Depends(get_db), user_id: str = "default"):
+def ai_assistant(req: AIAssistantRequest, db: Session = Depends(get_db)):
     prompt_text = req.query.strip()
-    ts = datetime.utcnow().isoformat() + "Z"
-
-    # Get user history
-    history = session_histories.get(user_id, [])
+    if not prompt_text:
+        raise HTTPException(status_code=422, detail="Query must not be empty")
 
     try:
-        context = get_accounting_context_from_db(db)
-        prompt = build_ai_prompt(prompt_text, context, history)
-
+        source = "mock"
+        answer = None
         if gemini_enabled:
             try:
-                answer = ask_gemini(prompt)
-                matched = True
+                context = get_accounting_context_from_db(db)
+                answer = ask_gemini(build_ai_prompt(prompt_text, context, req.history[-10:]))
+                source = "gemini"
             except Exception as e:
-                print(e, "Error")
-                answer = mock_ai_answer(prompt_text, db)
-                matched = False
-        else:
+                logger.warning("Gemini request failed, using mock: %s", e)
+                log_event("agent_error", "ai-assistant.gemini_failed", error=str(e))
+
+        if answer is None:
             answer = mock_ai_answer(prompt_text, db)
-            matched = False
 
-        # Update conversation history
-        history.append({"role": "user", "content": prompt_text})
-        history.append({"role": "assistant", "content": answer})
-        session_histories[user_id] = history[-20:]  # Keep last 20 messages
+        assistant_history.appendleft(
+            {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "query": prompt_text,
+                "answer": answer,
+                "source": source,
+            }
+        )
+        log_event("assistant", "ai-assistant.query", {"source": source})
 
-        log_event("assistant", "ai-assistant.query", {"query": prompt_text, "gemini": gemini_enabled})
-
-        return {"answer": answer, "matched": matched}
+        return {"answer": answer, "matched": source == "gemini", "source": source}
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI Assistant failed: {str(e)}")
-
+        log_event("agent_error", "ai-assistant.failed", error=str(e))
+        raise HTTPException(status_code=500, detail="AI Assistant failed")

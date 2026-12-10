@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-import random
+from random import Random
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.payments import Payment, PaymentStatus
 from app.utils.logger import log_event
@@ -8,6 +8,9 @@ from sqlalchemy.orm import Session
 
 SEED_PAYMENTS = 25
 SEED_INVOICES = 25
+# Fixed seed: every (serverless) instance generates the same demo data.
+# Dates stay relative to today so the "last 30 days" views always have data.
+RANDOM_SEED = 42
 
 # Helpers
 def seed_data_if_needed(db: Session):
@@ -18,6 +21,7 @@ def seed_data_if_needed(db: Session):
         return
 
     today = date.today()
+    random = Random(RANDOM_SEED)
     # random generator helpers
     def rand_date_within(days_back=180):
         return today - timedelta(days=random.randint(0, days_back))
