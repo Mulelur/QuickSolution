@@ -1,12 +1,8 @@
-"use client";
-
-// import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { store, persistor } from "@/store";
 import NavBar from "@/components/nav-bar";
-import { Provider } from "react-redux";
-import { PersistGate } from "redux-persist/integration/react";
+import Providers from "./providers";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,6 +14,21 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const metadata: Metadata = {
+  title: {
+    default: "QuickSolution | Accounting insights dashboard",
+    template: "%s | QuickSolution",
+  },
+  description:
+    "Dashboard that aggregates payments and invoices from simulated data agents, with monthly insights, an AI accounting assistant and observability logs.",
+  applicationName: "QuickSolution",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -25,19 +36,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <head>
-        <link rel="icon" href="/favicon.ico" />
-        <title>Quick Solution</title>
-      </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} min-h-screen bg-muted/30 antialiased`}
       >
-        <NavBar />
-        <Provider store={store}>
-          <PersistGate loading={null} persistor={persistor}>
-            {children}
-          </PersistGate>
-        </Provider>
+        <Providers>
+          <NavBar />
+          <main>{children}</main>
+        </Providers>
       </body>
     </html>
   );

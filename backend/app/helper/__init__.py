@@ -21,3 +21,11 @@ def apply_pagination_and_filters_query(
     total = query.count()
     items = query.order_by(model.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
     return total, items
+
+def active_filters(**filters) -> dict:
+    """Filters that were actually provided, as strings (for logging)."""
+    return {
+        key: (value.value if hasattr(value, "value") else str(value))
+        for key, value in filters.items()
+        if value is not None
+    }

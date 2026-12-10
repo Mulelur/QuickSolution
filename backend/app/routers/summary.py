@@ -1,5 +1,4 @@
 from datetime import timedelta
-from collections import  defaultdict
 from sqlalchemy import func
 from ..schemas.summary import SummaryOut
 from ..models.payments import Payment
@@ -14,7 +13,7 @@ def get_summary(db: Session = Depends(get_db)):
     try:
         # totals for payments
         payments_agg = db.query(func.sum(Payment.amount), func.count(Payment.id)).one()
-        total_payments_amount = float(payments_agg[0] or 0.0)
+        total_payments_amount = round(float(payments_agg[0] or 0.0), 2)
         total_payments_count = int(payments_agg[1] or 0)
 
         # invoices unpaid
@@ -23,9 +22,15 @@ def get_summary(db: Session = Depends(get_db)):
 
         # monthly breakdowns for last 6 months
         six_months_ago = date.today().replace(day=1) - timedelta(days=180)
-        # payments monthly totals
-        payments_monthly = defaultdict(float)
-        invoices_monthly = defaultdict(float)
+        # Pre-fill every month in the window with 0 so charts have a continuous axis.
+        months = []
+        cursor = six_months_ago.replace(day=1)
+        current_month = date.today().replace(day=1)
+        while cursor <= current_month:
+            months.append(cursor.strftime("%Y-%m"))
+            cursor = (cursor + timedelta(days=32)).replace(day=1)
+        payments_monthly = dict.fromkeys(months, 0.0)
+        invoices_monthly = dict.fromkeys(months, 0.0)
 
         payments_rows = (
             db.query(func.strftime("%Y-%m", Payment.created_at).label("month"), func.sum(Payment.amount))
@@ -34,7 +39,7 @@ def get_summary(db: Session = Depends(get_db)):
             .all()
         )
         for month, s in payments_rows:
-            payments_monthly[month] = float(s or 0.0)
+            payments_monthly[month] = round(float(s or 0.0), 2)
 
         inv_rows = (
             db.query(func.strftime("%Y-%m", Invoice.created_at).label("month"), func.sum(Invoice.amount_due))
@@ -43,7 +48,7 @@ def get_summary(db: Session = Depends(get_db)):
             .all()
         )
         for month, s in inv_rows:
-            invoices_monthly[month] = float(s or 0.0)
+            invoices_monthly[month] = round(float(s or 0.0), 2)
 
         log_event("summary", "summary.requested", {"since": str(six_months_ago)})
         return {

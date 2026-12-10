@@ -1,7 +1,11 @@
 export default function Loading() {
   return (
-    <div className="flex h-screen w-full items-center justify-center bg-gray-100">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
+    <div
+      className="flex min-h-[60vh] w-full items-center justify-center"
+      role="status"
+      aria-label="Loading"
+    >
+      <div className="size-8 animate-spin rounded-full border-2 border-muted border-b-primary" />
     </div>
   );
 }

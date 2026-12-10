@@ -1,16 +1,17 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
+import { apiFetch } from "@/lib/api";
 
 export interface LogEntry {
   ts: string;
   kind: string;
   message: string;
-  meta: any;
+  meta: Record<string, unknown>;
+  error?: string;
 }
 
 export interface LogsState {
   logs: LogEntry[];
-  status: "idle" | "loading" | "error";
+  status: "idle" | "loading" | "succeeded" | "failed";
   error?: string;
 }
 
@@ -19,19 +20,9 @@ const initialState: LogsState = {
   status: "idle",
 };
 
-export const fetchLogs = createAsyncThunk("logs/fetchLogs", async () => {
-  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/agent-logs`, {
-    headers: { "Content-Type": "application/json" },
-  });
-
-  if (!res.ok) {
-    throw new Error(await res.text());
-  }
-
-  return (await res.json()) as {
-    logs: LogEntry[];
-  };
-});
+export const fetchLogs = createAsyncThunk("logs/fetchLogs", () =>
+  apiFetch<{ logs: LogEntry[] }>("/agent-logs?limit=200")
+);
 
 const logsSlice = createSlice({
   name: "logs",
@@ -45,13 +36,14 @@ const logsSlice = createSlice({
     builder
       .addCase(fetchLogs.pending, (state) => {
         state.status = "loading";
+        state.error = undefined;
       })
       .addCase(fetchLogs.fulfilled, (state, action) => {
-        state.status = "idle";
+        state.status = "succeeded";
         state.logs = action.payload.logs;
       })
       .addCase(fetchLogs.rejected, (state, action) => {
-        state.status = "error";
+        state.status = "failed";
         state.error = action.error.message;
       });
   },

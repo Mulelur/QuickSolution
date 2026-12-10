@@ -1,62 +1,68 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-// src/store/slices/financeSlice.ts
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import {
+import { apiFetch, toQuery } from "@/lib/api";
+import type {
+  FinanceSummary,
+  Invoice,
+  ListParams,
   PaginatedResponse,
   Payment,
-  Invoice,
-  FinanceSummary,
-} from "../types/finance.types";
+} from "@/types/finance.types";
+
+export type RequestStatus = "idle" | "loading" | "succeeded" | "failed";
+
+interface Resource<T> {
+  data: T | null;
+  status: RequestStatus;
+  error?: string;
+  /** Id of the latest request, so out-of-order responses are ignored. */
+  requestId?: string;
+}
 
 interface FinanceState {
-  payments: PaginatedResponse<Payment> | null;
-  invoices: PaginatedResponse<Invoice> | null;
-  summary: FinanceSummary | null;
-  status: "idle" | "loading" | "error";
+  payments: Resource<PaginatedResponse<Payment>>;
+  invoices: Resource<PaginatedResponse<Invoice>>;
+  summary: Resource<FinanceSummary>;
 }
+
+const emptyResource = { data: null, status: "idle" as const };
 
 const initialState: FinanceState = {
-  payments: null,
-  invoices: null,
-  summary: null,
-  status: "idle",
+  payments: { ...emptyResource },
+  invoices: { ...emptyResource },
+  summary: { ...emptyResource },
 };
-
-async function apiGet(url: string) {
-  const res = await fetch(url, {
-    method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-  });
-
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
 
 export const fetchPayments = createAsyncThunk(
   "finance/fetchPayments",
-  async (params: { page: number; page_size: number; status?: string }) => {
-    const q = new URLSearchParams(params as any).toString();
-    return await apiGet(`${process.env.NEXT_PUBLIC_API_URL}/api/payments?${q}`);
-  }
+  (params: ListParams) =>
+    apiFetch<PaginatedResponse<Payment>>(`/payments${toQuery({ ...params })}`)
 );
 
 export const fetchInvoices = createAsyncThunk(
   "finance/fetchInvoices",
-  async (params: { page: number; page_size: number; status?: string }) => {
-    const q = new URLSearchParams(params as any).toString();
-    return await apiGet(`${process.env.NEXT_PUBLIC_API_URL}/api/invoices?${q}`);
-  }
+  (params: ListParams) =>
+    apiFetch<PaginatedResponse<Invoice>>(`/invoices${toQuery({ ...params })}`)
 );
 
-export const fetchFinanceSummary = createAsyncThunk(
-  "finance/fetchSummary",
-  async () => {
-    return await apiGet(`${process.env.NEXT_PUBLIC_API_URL}/api/summary`);
-  }
+export const fetchFinanceSummary = createAsyncThunk("finance/fetchSummary", () =>
+  apiFetch<FinanceSummary>("/summary")
 );
+
+function markLoading(resource: Resource<unknown>, requestId: string) {
+  resource.status = "loading";
+  resource.error = undefined;
+  resource.requestId = requestId;
+}
+
+function markFailed(
+  resource: Resource<unknown>,
+  requestId: string,
+  message: string | undefined
+) {
+  if (resource.requestId !== requestId) return;
+  resource.status = "failed";
+  resource.error = message ?? "Something went wrong";
+}
 
 const financeSlice = createSlice({
   name: "finance",
@@ -64,41 +70,43 @@ const financeSlice = createSlice({
   reducers: {},
   extraReducers: (builder) => {
     builder
-
       // Payments
-      .addCase(fetchPayments.pending, (state) => {
-        state.status = "loading";
+      .addCase(fetchPayments.pending, (state, action) => {
+        markLoading(state.payments, action.meta.requestId);
       })
       .addCase(fetchPayments.fulfilled, (state, action) => {
-        state.status = "idle";
-        state.payments = action.payload;
+        if (state.payments.requestId !== action.meta.requestId) return;
+        state.payments.status = "succeeded";
+        state.payments.data = action.payload;
       })
-      .addCase(fetchPayments.rejected, (state) => {
-        state.status = "error";
+      .addCase(fetchPayments.rejected, (state, action) => {
+        markFailed(state.payments, action.meta.requestId, action.error.message);
       })
 
       // Invoices
-      .addCase(fetchInvoices.pending, (state) => {
-        state.status = "loading";
+      .addCase(fetchInvoices.pending, (state, action) => {
+        markLoading(state.invoices, action.meta.requestId);
       })
       .addCase(fetchInvoices.fulfilled, (state, action) => {
-        state.status = "idle";
-        state.invoices = action.payload;
+        if (state.invoices.requestId !== action.meta.requestId) return;
+        state.invoices.status = "succeeded";
+        state.invoices.data = action.payload;
       })
-      .addCase(fetchInvoices.rejected, (state) => {
-        state.status = "error";
+      .addCase(fetchInvoices.rejected, (state, action) => {
+        markFailed(state.invoices, action.meta.requestId, action.error.message);
       })
 
       // Summary
-      .addCase(fetchFinanceSummary.pending, (state) => {
-        state.status = "loading";
+      .addCase(fetchFinanceSummary.pending, (state, action) => {
+        markLoading(state.summary, action.meta.requestId);
       })
       .addCase(fetchFinanceSummary.fulfilled, (state, action) => {
-        state.status = "idle";
-        state.summary = action.payload;
+        if (state.summary.requestId !== action.meta.requestId) return;
+        state.summary.status = "succeeded";
+        state.summary.data = action.payload;
       })
-      .addCase(fetchFinanceSummary.rejected, (state) => {
-        state.status = "error";
+      .addCase(fetchFinanceSummary.rejected, (state, action) => {
+        markFailed(state.summary, action.meta.requestId, action.error.message);
       });
   },
 });

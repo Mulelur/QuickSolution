@@ -18,7 +18,7 @@ def get_payments(
         q = db.query(Payment)
         total, items = apply_pagination_and_filters_query(q, Payment, page, page_size, start_date, end_date, status)
         result = {"total": total, "page": page, "page_size": page_size, "items": items}
-        log_event("agent_request", "payments.list", {"page": page, "page_size": page_size, "filters": {"start_date": str(start_date), "end_date": str(end_date), "status": str(status)}})
+        log_event("agent_request", "payments.list", {"page": page, "page_size": page_size, "filters": active_filters(start_date=start_date, end_date=end_date, status=status)})
         return result
     except Exception as e:
         log_event("agent_error", "payments.list failed", error=str(e))
