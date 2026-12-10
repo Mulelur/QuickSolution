@@ -1,6 +1,6 @@
 import app
 from app.database import get_db
-from app.helper import apply_pagination_and_filters_query
+from app.helper import active_filters, apply_pagination_and_filters_query
 from ..utils.logger import log_event
 from fastapi import APIRouter, HTTPException
 from fastapi import Depends, HTTPException, Query
